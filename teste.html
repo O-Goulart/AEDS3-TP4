@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TP4 — Testes do Produto e da Busca (M2)</title>
+<style>
+  :root { --ok: #1a7f37; --falha: #cf222e; --pulado: #9a6700; --borda: #d0d7de; --fundo: #f6f8fa; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 24px; color: #1f2328; max-width: 960px; margin-inline: auto; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 28px 0 8px; border-bottom: 1px solid var(--borda); padding-bottom: 4px; }
+  .resumo { padding: 12px 16px; border-radius: 6px; font-weight: 600; margin: 16px 0; }
+  .resumo.ok { background: #dafbe1; color: var(--ok); }
+  .resumo.falha { background: #ffebe9; color: var(--falha); }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { padding: 6px 8px; border-bottom: 1px solid var(--fundo); display: flex; gap: 10px; align-items: baseline; }
+  .marca { font-weight: 700; width: 1.2em; flex: none; }
+  .ok .marca { color: var(--ok); }
+  .falha .marca { color: var(--falha); }
+  .pulado .marca { color: var(--pulado); }
+  .detalhe { color: #59636e; font-size: .85rem; font-family: ui-monospace, Consolas, monospace; word-break: break-word; }
+  table { border-collapse: collapse; font-size: .85rem; margin-top: 8px; }
+  th, td { border: 1px solid var(--borda); padding: 4px 8px; text-align: left; }
+  th { background: var(--fundo); }
+  code, .bytes { font-family: ui-monospace, Consolas, monospace; }
+  .bytes { background: var(--fundo); padding: 8px; border-radius: 6px; font-size: .8rem; line-height: 1.7; word-break: break-all; }
+</style>
+</head>
+<body>
+<h1>Testes do M2 — Produto em bytes e busca</h1>
+<p>Esta página carrega <code>js/produto.js</code> e <code>js/busca.js</code> e confere os contratos. Se <code>js/arquivo.js</code> (M1) estiver presente, a busca também é testada no arquivo de verdade.</p>
+
+<div id="resumo" class="resumo">Rodando…</div>
+<div id="grupos"></div>
+
+<h2>Exemplo: o produto 1 em bytes</h2>
+<div id="exemplo"></div>
+
+<script src="js/ByteStream.js"></script>
+<script src="js/produto.js"></script>
+<script src="js/busca.js"></script>
+<script src="js/arquivo.js" onerror="this.dataset.ausente = '1'"></script>
+<script>
+'use strict';
+
+function rodarTestes(ArquivoReal) {
+  const resultados = [];
+  let grupo = '';
+  const iguais = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function teste(nome, fn) {
+    try {
+      const r = fn();
+      if (r === 'pulado') resultados.push({ grupo, nome, estado: 'pulado', detalhe: 'arquivo.js (M1) não encontrado' });
+      else if (r === true) resultados.push({ grupo, nome, estado: 'ok', detalhe: '' });
+      else resultados.push({ grupo, nome, estado: 'falha', detalhe: typeof r === 'string' ? r : 'retornou ' + JSON.stringify(r) });
+    } catch (e) {
+      resultados.push({ grupo, nome, estado: 'falha', detalhe: 'exceção: ' + e.message });
+    }
+  }
+  function confere(obtido, esperado) {
+    return iguais(obtido, esperado) || ('esperado ' + JSON.stringify(esperado) + ', obtido ' + JSON.stringify(obtido));
+  }
+  const utf8 = s => new TextEncoder().encode(s).length;
+
+  const p1 = { id: 1, nome: 'Fone de Ouvido Ação — Edição Especial', descricao: 'Cancelamento de ruído, açúcar e café ☕', preco: 249.90, quantidade: 7, dataCadastro: '2026-11-28' };
+
+  // ---------------------------------------------------------------
+  grupo = 'paraBytes → deBytes';
+  teste('devolve o mesmo produto (acentos, preço 249.90, data)', () => confere(Produto.deBytes(Produto.paraBytes(p1), 0), p1));
+  teste('paraBytes devolve Int8Array', () => Produto.paraBytes(p1) instanceof Int8Array || 'tipo: ' + Object.prototype.toString.call(Produto.paraBytes(p1)));
+  teste('tamanho = 4 + (2+N) + (2+M) + 4 + 4 + 4', () => confere(Produto.paraBytes(p1).length, 4 + 2 + utf8(p1.nome) + 2 + utf8(p1.descricao) + 12));
+  teste('lê a partir de um offset (produto no meio do vetor)', () => {
+    const b = Produto.paraBytes(p1);
+    const v = new Int8Array(7 + b.length);   // 4 do cabeçalho + lápide + short de tamanho
+    v.set(b, 7);
+    return confere(Produto.deBytes(v, 7), p1);
+  });
+  teste('lê de array comum vindo do JSON do localStorage', () => {
+    const json = JSON.stringify(Array.from(Produto.paraBytes(p1)));
+    return confere(Produto.deBytes(JSON.parse(json), 0), p1);
+  });
+  teste('descrição vazia', () => { const p = { ...p1, descricao: '' }; return confere(Produto.deBytes(Produto.paraBytes(p)), p); });
+  teste('preços 0 · 0.01 · 19.99 · 1234.56 · 99999.99', () => {
+    for (const preco of [0, 0.01, 19.99, 1234.56, 99999.99]) {
+      const lido = Produto.deBytes(Produto.paraBytes({ ...p1, preco })).preco;
+      if (lido !== preco) return 'preço ' + preco + ' voltou como ' + lido;
+    }
+    return true;
+  });
+  teste('datas 1970-01-01 · 2000-02-29 · 2026-12-31', () => {
+    for (const dataCadastro of ['1970-01-01', '2000-02-29', '2026-12-31']) {
+      const lido = Produto.deBytes(Produto.paraBytes({ ...p1, dataCadastro })).dataCadastro;
+      if (lido !== dataCadastro) return dataCadastro + ' voltou como ' + lido;
+    }
+    return true;
+  });
+  teste('ordem big-endian (id 258 = 00 00 01 02)', () => confere(Array.from(Produto.paraBytes({ ...p1, id: 258 }).slice(0, 4)), [0, 0, 1, 2]));
+  teste('string usa nº de BYTES no tamanho ("ç" ocupa 2)', () => {
+    const b = Produto.paraBytes({ ...p1, nome: 'ç' });
+    return confere(Produto.lerShort(b, 4), 2);
+  });
+
+  // ---------------------------------------------------------------
+  grupo = 'mapaCampos';
+  teste('soma dos tamanhos = tamanho do registro', () => {
+    const b = Produto.paraBytes(p1);
+    return confere(Produto.mapaCampos(b, 0).reduce((s, c) => s + c.tamanho, 0), b.length);
+  });
+  teste('campos na ordem certa e sem buracos', () => {
+    const m = Produto.mapaCampos(Produto.paraBytes(p1), 0);
+    if (!iguais(m.map(c => c.campo), ['id', 'nome', 'descricao', 'preco', 'quantidade', 'dataCadastro'])) return 'ordem: ' + m.map(c => c.campo);
+    for (let i = 1; i < m.length; i++) if (m[i].inicio !== m[i - 1].inicio + m[i - 1].tamanho) return 'buraco antes de ' + m[i].campo;
+    return true;
+  });
+  teste('string ocupa 2 + readShort(bytes, inicio)', () => {
+    const b = Produto.paraBytes(p1);
+    const nome = Produto.mapaCampos(b, 0)[1];
+    return confere(nome.tamanho, 2 + Produto.lerShort(b, nome.inicio));
+  });
+  teste('posições absolutas quando há offset', () => {
+    const b = Produto.paraBytes(p1);
+    const v = new Int8Array(7 + b.length); v.set(b, 7);
+    const m = Produto.mapaCampos(v, 7);
+    return confere([m[0].inicio, m[5].inicio + m[5].tamanho], [7, v.length]);
+  });
+  teste('valorCampo lê cada campo de volta', () => {
+    const b = Produto.paraBytes(p1);
+    const lidos = {};
+    for (const c of Produto.mapaCampos(b, 0)) lidos[c.campo] = Produto.valorCampo(b, c);
+    return confere(lidos, p1);
+  });
+
+  // ---------------------------------------------------------------
+  grupo = 'validar';
+  const valido = { nome: 'Mouse', descricao: '', preco: '89.50', quantidade: '3', dataCadastro: '2026-11-28' };
+  const erroCom = (alteracao, trecho) => () => {
+    const erros = Produto.validar({ ...valido, ...alteracao });
+    return erros.some(e => e.toLowerCase().includes(trecho)) || 'erros: ' + JSON.stringify(erros);
+  };
+  teste('produto válido não tem erros (valores vindos do formulário, como texto)', () => confere(Produto.validar(valido), []));
+  teste('nome vazio ou só espaços', erroCom({ nome: '   ' }, 'nome'));
+  teste('nome com mais de 100 caracteres', erroCom({ nome: 'x'.repeat(101) }, 'nome'));
+  teste('descrição com mais de 500 caracteres', erroCom({ descricao: 'x'.repeat(501) }, 'descrição'));
+  teste('preço vazio', erroCom({ preco: '' }, 'preço'));
+  teste('preço negativo', erroCom({ preco: -1 }, 'preço'));
+  teste('preço com 3 casas decimais', erroCom({ preco: 1.999 }, 'preço'));
+  teste('preço acima de 99.999,99', erroCom({ preco: 100000 }, 'preço'));
+  teste('quantidade fracionária', erroCom({ quantidade: 2.5 }, 'quantidade'));
+  teste('quantidade negativa', erroCom({ quantidade: -3 }, 'quantidade'));
+  teste('data inexistente (2026-02-30)', erroCom({ dataCadastro: '2026-02-30' }, 'data'));
+  teste('data vazia', erroCom({ dataCadastro: '' }, 'data'));
+  teste('os produtos de exemplo são válidos', () => {
+    for (const p of Produto.EXEMPLOS) { const e = Produto.validar(p); if (e.length) return p.nome + ': ' + e; }
+    return true;
+  });
+
+  // ---------------------------------------------------------------
+  grupo = 'Busca.porNome (arquivo falso no formato combinado)';
+  // Monta um vetor igual ao do M1: cabeçalho (último ID) + [lápide, tamanho, bytes]...
+  function arquivoFalso(produtos, excluidos) {
+    const regs = produtos.map(p => Produto.paraBytes(p));
+    const total = 4 + regs.reduce((s, r) => s + 3 + r.length, 0);
+    const v = new Int8Array(total);
+    const dv = new DataView(v.buffer);
+    dv.setInt32(0, produtos.length);
+    let pos = 4;
+    regs.forEach((r, i) => {
+      v[pos] = (excluidos.includes(produtos[i].id) ? '*' : ' ').charCodeAt(0);
+      dv.setInt16(pos + 1, r.length);
+      v.set(r, pos + 3);
+      pos += 3 + r.length;
+    });
+    return {
+      vetor: v,
+      percorrer(fn) {
+        let p = 4;
+        while (p < v.length) {
+          const tamanho = dv.getInt16(p + 1);
+          fn({ endereco: p, lapide: String.fromCharCode(v[p]), tamanho, dados: v.slice(p + 3, p + 3 + tamanho) });
+          p += 3 + tamanho;
+        }
+      }
+    };
+  }
+  const lista = Produto.EXEMPLOS.map((p, i) => ({ id: i + 1, ...p }));
+  lista.push({ id: 6, nome: 'Adaptador de Ação Rápida', descricao: '', preco: 10, quantidade: 1, dataCadastro: '2026-11-25' });
+  const falso = arquivoFalso(lista, [2]);   // Mouse (id 2) excluído
+  const ids = r => r.map(p => p.id);
+
+  teste('encontra por parte do nome, sem diferenciar maiúsculas', () => confere(ids(Busca.porNome('TECLADO', falso)), [1]));
+  teste('ignora acentos ("acao" encontra "Ação")', () => confere(ids(Busca.porNome('acao', falso)), [6]));
+  teste('não devolve registro com lápide *', () => confere(ids(Busca.porNome('mouse', falso)), []));
+  teste('texto vazio devolve todos os ativos, por id', () => confere(ids(Busca.porNome('', falso)), [1, 3, 4, 5, 6]));
+  teste('nada encontrado devolve []', () => confere(Busca.porNome('geladeira', falso), []));
+  teste('devolve o produto completo', () => confere(Busca.porNome('cabo', falso)[0], lista[2]));
+  teste('aceita lápide numérica e "dados" = vetor inteiro', () => {
+    const variante = { percorrer: fn => falso.percorrer(r => fn({ ...r, lapide: r.lapide.charCodeAt(0), dados: falso.vetor })) };
+    return confere(ids(Busca.porNome('', variante)), [1, 3, 4, 5, 6]);
+  });
+
+  // ---------------------------------------------------------------
+  grupo = 'Integração com o arquivo.js do M1';
+  const temM1 = ArquivoReal && typeof ArquivoReal.criar === 'function' && typeof ArquivoReal.percorrer === 'function';
+  teste('criar 3, excluir o 2º, alterar o 3º e buscar', () => {
+    if (!temM1) return 'pulado';
+    // o teste mexe no arquivo do localStorage; guarda e restaura
+    const CHAVE = 'tp4-arquivo';
+    const salvo = typeof localStorage !== 'undefined' ? localStorage.getItem(CHAVE) : null;
+    try {
+      ArquivoReal.limpar();
+      const [a, b, c] = Produto.EXEMPLOS.slice(0, 3).map(p => ArquivoReal.criar({ ...p }));
+      ArquivoReal.excluir(b);
+      ArquivoReal.atualizar({ ...Produto.EXEMPLOS[2], id: c, nome: 'Cabo USB-C para USB-C Trançado 2 metros' });
+      const r = Busca.porNome('');
+      if (!iguais(ids(r), [a, c])) return 'ids: ' + JSON.stringify(ids(r));
+      return confere(Busca.porNome('trançado').map(p => p.nome), ['Cabo USB-C para USB-C Trançado 2 metros']);
+    } finally {
+      if (typeof localStorage !== 'undefined') {
+        if (salvo === null) localStorage.removeItem(CHAVE); else localStorage.setItem(CHAVE, salvo);
+              }
+    }
+  });
+
+  return resultados;
+}
+
+function renderizar(resultados) {
+  const falhas = resultados.filter(r => r.estado === 'falha').length;
+  const oks = resultados.filter(r => r.estado === 'ok').length;
+  const pulados = resultados.length - falhas - oks;
+  const resumo = document.getElementById('resumo');
+  resumo.className = 'resumo ' + (falhas ? 'falha' : 'ok');
+  resumo.textContent = falhas
+    ? falhas + ' teste(s) falharam — ' + oks + ' passaram' + (pulados ? ', ' + pulados + ' pulado(s)' : '')
+    : 'Todos os ' + oks + ' testes passaram' + (pulados ? ' (' + pulados + ' pulado(s))' : '');
+
+  const caixa = document.getElementById('grupos');
+  const marcas = { ok: '✔', falha: '✘', pulado: '–' };
+  let ul = null, atual = null;
+  for (const r of resultados) {
+    if (r.grupo !== atual) {
+      atual = r.grupo;
+      const h = document.createElement('h2'); h.textContent = atual; caixa.appendChild(h);
+      ul = document.createElement('ul'); caixa.appendChild(ul);
+    }
+    const li = document.createElement('li');
+    li.className = r.estado;
+    li.innerHTML = '<span class="marca"></span><span></span>';
+    li.children[0].textContent = marcas[r.estado];
+    li.children[1].textContent = r.nome;
+    if (r.detalhe) { const d = document.createElement('div'); d.className = 'detalhe'; d.textContent = r.detalhe; li.children[1].appendChild(d); }
+    ul.appendChild(li);
+  }
+
+  // tabela do exemplo
+  const p = { id: 1, ...Produto.EXEMPLOS[0] };
+  const b = Produto.paraBytes(p);
+  const hex = n => (n & 0xff).toString(16).padStart(2, '0').toUpperCase();
+  let html = '<p>Produto: <code></code></p><table><tr><th>campo</th><th>início</th><th>tamanho</th><th>bytes (hex)</th><th>valor lido</th></tr>';
+  for (const c of Produto.mapaCampos(b, 0)) {
+    html += '<tr><td>' + c.campo + '</td><td>' + c.inicio + '</td><td>' + c.tamanho + '</td><td class="bytes">'
+      + Array.from(b.slice(c.inicio, c.inicio + c.tamanho), hex).join(' ') + '</td><td class="valor"></td></tr>';
+  }
+  html += '</table><p>Total: <strong>' + b.length + ' bytes</strong>.</p>';
+  const ex = document.getElementById('exemplo');
+  ex.innerHTML = html;
+  ex.querySelector('code').textContent = JSON.stringify(p);
+  ex.querySelectorAll('.valor').forEach((td, i) => { td.textContent = JSON.stringify(Produto.valorCampo(b, Produto.mapaCampos(b, 0)[i])); });
+}
+
+if (typeof document !== 'undefined' && document.getElementById('resumo')) {
+  window.addEventListener('load', () => renderizar(rodarTestes(typeof Arquivo !== 'undefined' ? Arquivo : undefined)));
+}
+if (typeof module !== 'undefined') module.exports = { rodarTestes };
+</script>
+</body>
+</html>
