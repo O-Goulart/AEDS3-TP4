@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TP4 — Consolidar respostas Likert</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 1000px; margin: 0 auto; padding: 24px; color: #1f2328; }
+  h1 { font-size: 1.4rem; margin: 0 0 8px; }
+  h2 { font-size: 1.05rem; margin-top: 28px; }
+  textarea { width: 100%; height: 140px; font-family: ui-monospace, Consolas, monospace; font-size: .8rem; }
+  button { padding: 6px 14px; margin: 8px 8px 0 0; cursor: pointer; }
+  table { border-collapse: collapse; width: 100%; font-size: .88rem; margin-top: 8px; }
+  th, td { border: 1px solid #d0d7de; padding: 5px 8px; text-align: center; }
+  th { background: #f6f8fa; }
+  td:first-child, th:first-child { text-align: left; }
+  tr.grupo td { background: #f6f8fa; font-weight: 600; }
+  .erro { color: #cf222e; font-weight: 600; }
+  .dica { color: #59636e; font-size: .9rem; }
+</style>
+</head>
+<body>
+<h1>Consolidar respostas do formulário Likert</h1>
+<p class="dica">Escolha o CSV exportado do Google Forms (ou cole o conteúdo abaixo). Colunas cujo título começa com número ("1.", "2." …) e cujas respostas são de 1 a 5 entram no cálculo. Afirmações 1–5 = Utilidade; 6 em diante = Usabilidade. Nada é enviado para lugar nenhum: o cálculo roda no navegador.</p>
+
+<input type="file" id="arquivo" accept=".csv,text/csv">
+<textarea id="csv" placeholder="ou cole o CSV aqui"></textarea>
+<button id="calcular">Calcular</button>
+
+<div id="saida"></div>
+
+<script>
+'use strict';
+const ULTIMA_UTILIDADE = 5;
+
+// CSV com aspas (formato do Google Forms)
+function lerCsv(texto) {
+  const linhas = []; let linha = [], campo = '', aspas = false;
+  texto = texto.replace(/^﻿/, '');
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (aspas) {
+      if (c === '"' && texto[i + 1] === '"') { campo += '"'; i++; }
+      else if (c === '"') aspas = false;
+      else campo += c;
+    } else if (c === '"') aspas = true;
+    else if (c === ',') { linha.push(campo); campo = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && texto[i + 1] === '\n') i++;
+      linha.push(campo); campo = '';
+      if (linha.some(v => v.trim() !== '')) linhas.push(linha);
+      linha = [];
+    } else campo += c;
+  }
+  linha.push(campo);
+  if (linha.some(v => v.trim() !== '')) linhas.push(linha);
+  return linhas;
+}
+
+function nota(v) {
+  const m = /^\s*([1-5])\b/.exec(v);
+  return m ? +m[1] : null;
+}
+
+const media = a => a.reduce((s, x) => s + x, 0) / a.length;
+const desvio = a => { if (a.length < 2) return 0; const m = media(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - 1)); };
+const f2 = x => x.toFixed(2).replace('.', ',');
+const pct = x => Math.round(x * 100) + '%';
+
+function consolidar(texto) {
+  const linhas = lerCsv(texto);
+  if (linhas.length < 2) throw new Error('O CSV precisa do cabeçalho e de pelo menos uma resposta.');
+  const [cab, ...resp] = linhas;
+  const itens = [];
+  cab.forEach((titulo, col) => {
+    const m = /^\s*(\d+)\s*[.)\-]\s*(.*)$/.exec(titulo);
+    if (!m) return;
+    const valores = resp.map(r => (r[col] || '').trim()).filter(v => v !== '');
+    const notas = valores.map(nota);
+    if (!valores.length || notas.some(n => n === null)) return;
+    itens.push({ num: +m[1], texto: m[2].trim(), notas });
+  });
+  if (!itens.length) throw new Error('Nenhuma coluna Likert encontrada. Os títulos começam com "1.", "2." …?');
+  itens.sort((a, b) => a.num - b.num);
+  return { participantes: resp.length, itens };
+}
+
+function linhaDe(nome, notas, classe) {
+  const dist = [1, 2, 3, 4, 5].map(k => notas.filter(n => n === k).length);
+  return { nome, classe, n: notas.length, media: media(notas), dp: desvio(notas), conc: dist[3] + dist[4], dist };
+}
+
+function montar({ participantes, itens }) {
+  const util = itens.filter(i => i.num <= ULTIMA_UTILIDADE);
+  const usab = itens.filter(i => i.num > ULTIMA_UTILIDADE);
+  const linhas = [];
+  const grupo = (titulo, lista) => {
+    if (!lista.length) return;
+    lista.forEach(i => linhas.push(linhaDe(i.num + '. ' + i.texto, i.notas, '')));
+    linhas.push(linhaDe('Média — ' + titulo, lista.flatMap(i => i.notas), 'grupo'));
+  };
+  grupo('Utilidade', util);
+  grupo('Usabilidade', usab);
+  linhas.push(linhaDe('Média geral', itens.flatMap(i => i.notas), 'grupo'));
+  return { participantes, linhas };
+}
+
+function mostrar(res) {
+  const s = document.getElementById('saida');
+  const tab = document.createElement('table');
+  tab.innerHTML = '<tr><th>Afirmação</th><th>n</th><th>Média</th><th>Desvio</th><th>Concordam (4–5)</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr>';
+  for (const l of res.linhas) {
+    const tr = tab.insertRow(); tr.className = l.classe;
+    [l.nome, l.n, f2(l.media), f2(l.dp), pct(l.conc / l.n), ...l.dist].forEach(v => { tr.insertCell().textContent = v; });
+  }
+  let md = '| Afirmação | n | Média | Desvio | Concordam (4–5) | 1 | 2 | 3 | 4 | 5 |\n|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n';
+  for (const l of res.linhas) {
+    const nome = l.classe ? '**' + l.nome + '**' : l.nome;
+    md += '| ' + [nome, l.n, f2(l.media), f2(l.dp), pct(l.conc / l.n), ...l.dist].join(' | ') + ' |\n';
+  }
+  s.innerHTML = '<h2>Resultado — ' + res.participantes + ' participante(s)</h2>';
+  if (res.participantes < 10) s.innerHTML += '<p class="erro">Atenção: o mínimo exigido é 10 participantes.</p>';
+  s.appendChild(tab);
+  s.insertAdjacentHTML('beforeend', '<h2>Tabela em Markdown (para o README / relatório)</h2><textarea id="md" readonly></textarea><button id="copiar">Copiar</button>');
+  document.getElementById('md').value = md;
+  document.getElementById('copiar').onclick = () => { const t = document.getElementById('md'); t.select(); navigator.clipboard ? navigator.clipboard.writeText(t.value) : document.execCommand('copy'); };
+}
+
+function calcular() {
+  const s = document.getElementById('saida');
+  try { mostrar(montar(consolidar(document.getElementById('csv').value))); }
+  catch (e) { s.innerHTML = '<p class="erro"></p>'; s.firstChild.textContent = e.message; }
+}
+
+document.getElementById('calcular').onclick = calcular;
+document.getElementById('arquivo').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(t => { document.getElementById('csv').value = t; calcular(); });
+};
+</script>
+</body>
+</html>
