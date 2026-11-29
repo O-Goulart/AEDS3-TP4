@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Caso de teste — roteiro T1–T8 com M1 + M2 + M3</title>
+  <link rel="stylesheet" href="css/visualizador.css">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; max-width: 1100px; color: #1f2937; }
+    h1 { font-size: 22px; margin-bottom: 4px; }
+    .aviso { color: #6b7280; margin-top: 0; }
+    .controles { margin: 14px 0; }
+    .controles button { font: inherit; padding: 6px 12px; margin-right: 6px; cursor: pointer; }
+    #passo-atual { background: #eff6ff; border-left: 4px solid #2563eb; padding: 10px 14px; margin: 12px 0; border-radius: 4px; }
+    #placar { font-weight: 700; margin-left: 8px; }
+    #resultados h3 { font-size: 15px; margin: 14px 0 4px; }
+    #resultados ul { margin: 0; padding-left: 20px; }
+    #resultados li.ok::before { content: "✔ "; color: #16a34a; }
+    #resultados li.falha { color: #b91c1c; font-weight: 600; }
+    #resultados li.falha::before { content: "✘ "; }
+  </style>
+</head>
+<body>
+  <h1>Caso de teste — roteiro do teste com usuários (T1–T8)</h1>
+  <p class="aviso">
+    Usa o código real do grupo: <code>ByteStream.js</code>, <code>produto.js</code>, <code>arquivo.js</code>, <code>busca.js</code>
+    e o <code>visualizador.js</code> (M3). Segue as tarefas de <code>avaliacao/roteiro.md</code> e confere
+    as regras do enunciado. <strong>Atenção:</strong> começa chamando <code>Arquivo.limpar()</code>, que apaga a chave
+    <code>tp4-arquivo</code> do localStorage desta página.
+  </p>
+
+  <div class="controles">
+    <button id="btn-proximo">Próximo passo ▶</button>
+    <button id="btn-tudo">Rodar tudo</button>
+    <button id="btn-recomecar">Recomeçar</button>
+    <span id="placar"></span>
+  </div>
+
+  <div id="passo-atual">Clique em <strong>Próximo passo</strong> para ver cada tarefa no vetor de bytes, ou em <strong>Rodar tudo</strong>.</div>
+
+  <div id="visualizacao"></div>
+
+  <div id="resultados"></div>
+
+  <script src="js/ByteStream.js"></script>
+  <script src="js/produto.js"></script>
+  <script src="js/arquivo.js"></script>
+  <script src="js/busca.js"></script>
+  <script src="js/visualizador.js"></script>
+  <script>
+  'use strict';
+
+  const alvo = document.getElementById('visualizacao');
+  const [TECLADO, MOUSE, CABO] = Produto.EXEMPLOS;   // os mesmos do roteiro.md
+
+  // ---------- auxiliares ----------
+  const celulas = () => [...alvo.querySelectorAll('.vz-grade .vz-byte')];
+  const registros = () => { const r = []; Arquivo.percorrer(x => { r.push(x); }); return r; };
+  const ativoComId = id => registros().find(r => !r.excluido && ByteStream.readInt(r.dados, 0) === id);
+  const copia = p => JSON.parse(JSON.stringify(p));
+
+  function desenhar() {
+    Visualizador.desenhar(alvo, Arquivo.bytes(), Arquivo.mapa(), Arquivo.ultimaOperacao);
+  }
+
+  /** Simula o mouse em cima do byte i e devolve o texto do tooltip. */
+  function tooltipDoByte(i) {
+    const c = celulas()[i];
+    c.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: 10, clientY: 10 }));
+    const t = document.querySelector('.vz-tooltip');
+    const texto = t ? t.textContent : '';
+    c.closest('.vz-grade').dispatchEvent(new MouseEvent('mouseleave'));
+    return texto;
+  }
+
+  /** Verificações que valem depois de qualquer operação. */
+  function verificacoesGerais(chk) {
+    const bytes = Arquivo.bytes();
+    const salvo = JSON.parse(localStorage.getItem('tp4-arquivo'));
+    chk(Array.isArray(salvo) && salvo.every(n => Number.isInteger(n) && n >= -128 && n <= 127),
+        'localStorage guarda só um array de números (bytes), não objetos');
+    chk(salvo.length === bytes.length && salvo.every((v, i) => v === bytes[i]),
+        'o que está no localStorage é igual a Arquivo.bytes()');
+    const cs = celulas();
+    chk(cs.length === bytes.length, `visualização tem uma célula por byte (${cs.length}/${bytes.length})`);
+    chk(!alvo.querySelector('.vz-grade .vz-c-semmapa, .vz-grade .vz-c-outro'),
+        'todo byte tem cor de um campo conhecido (mapa do M1 cobre o vetor inteiro)');
+    const d = Arquivo.ultimaOperacao;
+    if (d) chk(alvo.querySelectorAll('.vz-grade .vz-destaque').length === d.tamanho,
+        `trecho da última operação (${d.tipo}) está realçado`);
+    let apagadosOk = true;
+    for (const r of registros()) {
+      for (let i = r.endereco; i < r.endereco + 3 + r.tamanho; i++) {
+        if (cs[i].classList.contains('vz-excluido') !== r.excluido) apagadosOk = false;
+      }
+    }
+    chk(apagadosOk, 'só registros com lápide * aparecem apagados');
+  }
+
+  // ---------- passos (tarefas do roteiro.md + checagens do enunciado) ----------
+  const PASSOS = [
+    {
+      titulo: 'T1 — Cadastrar Teclado, Mouse e Cabo',
+      executar() {
+        Arquivo.limpar();
+        [TECLADO, MOUSE, CABO].forEach(p => Arquivo.criar(copia(p)));
+      },
+      verificar(chk) {
+        chk(ByteStream.readInt(Arquivo.bytes(), 0) === 3, 'cabeçalho (último ID) = 3');
+        chk(registros().length === 3 && registros().every(r => !r.excluido), '3 registros ativos no vetor');
+        const lidos = [1, 2, 3].map(id => Arquivo.ler(id));
+        chk(lidos[1] && lidos[1].nome === MOUSE.nome && lidos[1].preco === MOUSE.preco && lidos[1].dataCadastro === MOUSE.dataCadastro,
+            'Arquivo.ler(2) devolve o Mouse com os mesmos valores cadastrados');
+        const campos = new Set([...alvo.querySelectorAll('.vz-grade .vz-byte')].map(c =>
+          [...c.classList].find(k => k.startsWith('vz-c-'))));
+        chk(['cabecalho', 'lapide', 'tamanho', ...Produto.CAMPOS].every(k => campos.has('vz-c-' + k)),
+            'cabeçalho, lápide, tamanho e os 6 campos aparecem com cores próprias');
+      }
+    },
+    {
+      titulo: 'T2 — Achar o preço do Mouse passando o mouse nos bytes',
+      executar() {},
+      verificar(chk) {
+        const bloco = Arquivo.mapa().find(b => b.campo === 'preco' && b.id === 2);
+        chk(!!bloco && bloco.tamanho === 4, 'o mapa tem o preço do registro 2 com 4 bytes');
+        const t = tooltipDoByte(bloco.inicio);
+        chk(t.includes('Campo preco'), 'tooltip mostra o nome do campo');
+        chk(t.includes('id 2'), 'tooltip mostra de qual registro é');
+        chk(t.includes('89,5'), 'tooltip mostra o valor decodificado (89,5) — texto: "' + t.slice(0, 140) + '…"');
+      }
+    },
+    {
+      titulo: 'T3 — Buscar "cabo"',
+      executar() {},
+      verificar(chk) {
+        const r = Busca.porNome('cabo');
+        chk(r.length === 1 && r[0].nome === CABO.nome, 'só o Cabo USB-C aparece');
+      }
+    },
+    {
+      titulo: 'T4 — Quantidade do Teclado de 15 para 14 (cabe: sobrescreve no lugar)',
+      executar() {
+        this.antes = { tam: Arquivo.bytes().length, end: ativoComId(1).endereco };
+        const p = Arquivo.ler(1); p.quantidade = 14;
+        Arquivo.atualizar(p);
+      },
+      verificar(chk) {
+        chk(Arquivo.bytes().length === this.antes.tam, 'o vetor não cresceu');
+        chk(ativoComId(1).endereco === this.antes.end, 'o Teclado continua no mesmo endereço');
+        chk(Arquivo.ler(1).quantidade === 14, 'quantidade lida agora é 14');
+        chk(Arquivo.ultimaOperacao.inicio === this.antes.end, 'o realce está no registro do Teclado');
+      }
+    },
+    {
+      titulo: 'T5 — Nome do Cabo fica maior (não cabe: lápide * e cópia no fim)',
+      executar() {
+        this.antes = { tam: Arquivo.bytes().length, end: ativoComId(3).endereco };
+        const p = Arquivo.ler(3); p.nome = 'Cabo USB-C para USB-C Trançado 2 metros';
+        Arquivo.atualizar(p);
+      },
+      verificar(chk) {
+        const bytes = Arquivo.bytes();
+        chk(bytes[this.antes.end] === 42, 'registro antigo do Cabo ficou com lápide *');
+        const novo = ativoComId(3);
+        chk(novo && novo.endereco === this.antes.tam, 'registro novo do Cabo foi gravado no fim do vetor');
+        chk(Arquivo.ler(3).nome === 'Cabo USB-C para USB-C Trançado 2 metros', 'Arquivo.ler(3) devolve o nome novo');
+        chk(celulas()[this.antes.end].classList.contains('vz-destaque-anterior'),
+            'a posição antiga aparece marcada (contorno tracejado)');
+      }
+    },
+    {
+      titulo: 'T6 — Excluir o Mouse',
+      executar() {
+        this.antes = { tam: Arquivo.bytes().length, end: ativoComId(2).endereco };
+        Arquivo.excluir(2);
+      },
+      verificar(chk) {
+        chk(Arquivo.bytes()[this.antes.end] === 42, 'lápide do Mouse virou *');
+        chk(Arquivo.bytes().length === this.antes.tam, 'os bytes continuam no vetor (exclusão lógica)');
+        chk(Arquivo.ler(2) === null, 'Arquivo.ler(2) não encontra mais o Mouse');
+        chk(celulas()[this.antes.end + 5].classList.contains('vz-excluido'), 'bytes do Mouse aparecem apagados');
+      }
+    },
+    {
+      titulo: 'T7 — Buscar "mouse"',
+      executar() {},
+      verificar(chk) {
+        chk(Busca.porNome('mouse').length === 0, 'nenhum resultado (registro excluído)');
+        chk(Busca.porNome('').length === 2, 'busca vazia devolve só os 2 ativos (Teclado e Cabo)');
+      }
+    },
+    {
+      titulo: 'T8 — Recarregar a página (persistência)',
+      executar() {},
+      verificar(chk) {
+        // Simula o F5: o Arquivo, ao carregar, lê exatamente este JSON do localStorage
+        const recarregado = Int8Array.from(JSON.parse(localStorage.getItem('tp4-arquivo')));
+        const atual = Arquivo.bytes();
+        chk(recarregado.length === atual.length && recarregado.every((v, i) => v === atual[i]),
+            'o vetor salvo é idêntico ao atual — após F5 tudo continua lá');
+        chk(Object.keys(localStorage).filter(k => k.startsWith('tp4')).length === 1,
+            'há uma única chave do TP4 no localStorage (nada de array de objetos guardado à parte)');
+      }
+    },
+    {
+      titulo: 'Extra — Alterar com dados menores gera "sobra" e troca hex/decimal',
+      executar() {
+        const p = Arquivo.ler(1); p.nome = 'Teclado';
+        Arquivo.atualizar(p);
+      },
+      verificar(chk) {
+        const sobra = Arquivo.mapa().find(b => b.tipo === 'sobra');
+        chk(!!sobra, 'o mapa do M1 informa a sobra');
+        chk(sobra && celulas()[sobra.inicio].classList.contains('vz-c-folga'), 'a sobra aparece listrada no visualizador');
+        Visualizador.definirFormato('dec');
+        chk(celulas().every(c => /^-?\d{1,3}$/.test(c.textContent)), 'modo decimal mostra todos os bytes em decimal');
+        Visualizador.definirFormato('hex');
+        chk(celulas().every(c => /^[0-9A-F]{2}$/.test(c.textContent)), 'modo hexadecimal volta ao normal');
+        chk(alvo.querySelectorAll('.vz-legenda-item').length >= 9, 'legenda de cores está na tela');
+      }
+    }
+  ];
+
+  // ---------- execução ----------
+  let proximo = 0, total = 0, falhas = 0;
+
+  function rodarPasso(i) {
+    const passo = PASSOS[i];
+    let erro = null;
+    try { passo.executar(); } catch (e) { erro = e; }
+    desenhar();
+
+    const sec = document.createElement('section');
+    const h = document.createElement('h3'); h.textContent = passo.titulo; sec.appendChild(h);
+    const ul = document.createElement('ul'); sec.appendChild(ul);
+    const chk = (ok, texto) => {
+      total++; if (!ok) falhas++;
+      const li = document.createElement('li'); li.className = ok ? 'ok' : 'falha'; li.textContent = texto; ul.appendChild(li);
+    };
+    if (erro) chk(false, 'erro ao executar: ' + erro.message);
+    else {
+      try { passo.verificar(chk); verificacoesGerais(chk); }
+      catch (e) { chk(false, 'erro ao verificar: ' + e.message); }
+    }
+    document.getElementById('resultados').appendChild(sec);
+    document.getElementById('passo-atual').textContent = `Passo ${i + 1} de ${PASSOS.length}: ${passo.titulo}`;
+    document.getElementById('placar').textContent = `${total - falhas}/${total} verificações ok` + (falhas ? ` — ${falhas} falha(s)` : '');
+    document.getElementById('placar').style.color = falhas ? '#b91c1c' : '#16a34a';
+  }
+
+  function recomecar() {
+    proximo = 0; total = 0; falhas = 0;
+    document.getElementById('resultados').textContent = '';
+    document.getElementById('placar').textContent = '';
+    Arquivo.limpar(); desenhar();
+    document.getElementById('passo-atual').textContent = 'Arquivo limpo. Clique em Próximo passo.';
+  }
+
+  document.getElementById('btn-proximo').onclick = () => { if (proximo < PASSOS.length) rodarPasso(proximo++); };
+  document.getElementById('btn-tudo').onclick = () => { while (proximo < PASSOS.length) rodarPasso(proximo++); };
+  document.getElementById('btn-recomecar').onclick = recomecar;
+
+  recomecar();
+  </script>
+</body>
+</html>

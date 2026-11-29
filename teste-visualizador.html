@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Teste isolado — M3 Visualizador de bytes</title>
+  <link rel="stylesheet" href="css/visualizador.css">
+  <style>
+    /* Estilo só desta página de teste */
+    body { font-family: system-ui, sans-serif; margin: 24px; max-width: 1100px; color: #1f2937; }
+    h1 { font-size: 22px; margin-bottom: 4px; }
+    .aviso { color: #6b7280; margin-top: 0; }
+    fieldset { border: 1px solid #d1d5db; border-radius: 8px; margin: 16px 0; padding: 10px 14px; }
+    fieldset label { margin-right: 10px; }
+    fieldset input { font: inherit; padding: 4px 6px; }
+    #id-alvo { width: 5em; }
+    #novo-nome { width: 18em; }
+    button { font: inherit; padding: 5px 10px; margin: 4px 4px 4px 0; cursor: pointer; }
+    #verificacoes li.ok::before { content: "✔ "; color: #16a34a; }
+    #verificacoes li.falha::before { content: "✘ "; color: #dc2626; }
+    #verificacoes li.falha { color: #b91c1c; font-weight: 600; }
+    pre { background: #f3f4f6; padding: 10px; border-radius: 6px; max-height: 300px; overflow: auto; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Teste isolado do M3 — Visualizador de bytes</h1>
+  <p class="aviso">
+    Esta página não usa <code>arquivo.js</code> nem o localStorage. Um <strong>ArquivoFalso</strong> logo abaixo
+    gera <code>bytes()</code>, <code>mapa()</code> e <code>ultimaOperacao</code> no mesmo formato combinado com o M1.
+    O estado inicial já mostra os quatro casos: registro ativo, alterado no lugar (com folga),
+    alterado que não coube (lápide marcada + cópia no fim) e excluído.
+  </p>
+
+  <fieldset>
+    <legend>Operações no arquivo falso</legend>
+    <button id="btn-incluir">Incluir produto de exemplo</button>
+    <button id="btn-incluir-50">Incluir 50 (teste de rolagem)</button>
+    <button id="btn-reiniciar">Reiniciar cenário</button>
+    <br>
+    <label>id <input id="id-alvo" type="number" min="1" value="1"></label>
+    <label>novo nome <input id="novo-nome" type="text" value="Mouse"></label>
+    <button id="btn-alterar">Alterar nome</button>
+    <button id="btn-excluir">Excluir</button>
+    <br>
+    <button id="btn-formato-externo">Chamar Visualizador.alternarFormato() de fora</button>
+    <span id="msg"></span>
+  </fieldset>
+
+  <!-- Aqui o M3 desenha -->
+  <div id="visualizacao"></div>
+
+  <h2>Verificações automáticas</h2>
+  <ul id="verificacoes"></ul>
+
+  <details>
+    <summary>Ver o que foi passado para Visualizador.desenhar (mapa e destaque)</summary>
+    <pre id="dump"></pre>
+  </details>
+
+  <script src="js/visualizador.js"></script>
+  <script>
+  'use strict';
+
+  /* =====================================================================
+   * ArquivoFalso — imita o contrato do M1 só para testar o M3.
+   * Grava no mesmo formato: cabeçalho (int último ID) + registros
+   * [lápide 1B][tamanho short][id int][nome str][descricao str][preco float][quantidade int][dataCadastro int]
+   * ===================================================================== */
+  const ArquivoFalso = (() => {
+    let dados = [];
+    let ultimaOperacao = null;
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+
+    const int32 = v => { const dv = new DataView(new ArrayBuffer(4)); dv.setInt32(0, v); return [...new Int8Array(dv.buffer)]; };
+    const int16 = v => { const dv = new DataView(new ArrayBuffer(2)); dv.setInt16(0, v); return [...new Int8Array(dv.buffer)]; };
+    const float32 = v => { const dv = new DataView(new ArrayBuffer(4)); dv.setFloat32(0, v); return [...new Int8Array(dv.buffer)]; };
+    const str = s => { const u = enc.encode(s); return [...int16(u.length), ...Int8Array.from(u)]; };
+    const visao = () => { const b = Int8Array.from(dados); return new DataView(b.buffer); };
+
+    function produtoParaBytes(p) {
+      return [...int32(p.id), ...str(p.nome), ...str(p.descricao), ...float32(p.preco),
+              ...int32(p.quantidade), ...int32(p.dataCadastro)];
+    }
+
+    /** Lê os campos a partir de pos (início dos dados do produto) e devolve produto + blocos do mapa. */
+    function lerProduto(dv, pos) {
+      const blocos = [];
+      const p = {};
+      const bloco = (campo, tam) => { blocos.push({ campo, inicio: pos, tamanho: tam }); pos += tam; };
+      p.id = dv.getInt32(pos); bloco('id', 4);
+      for (const campo of ['nome', 'descricao']) {
+        const n = dv.getUint16(pos);
+        p[campo] = dec.decode(new Uint8Array(dv.buffer, pos + 2, n));
+        bloco(campo, 2 + n);
+      }
+      p.preco = dv.getFloat32(pos); bloco('preco', 4);
+      p.quantidade = dv.getInt32(pos); bloco('quantidade', 4);
+      p.dataCadastro = dv.getInt32(pos); bloco('dataCadastro', 4);
+      return { p, blocos };
+    }
+
+    function registros() {
+      const dv = visao();
+      const lista = [];
+      let pos = 4;
+      while (pos < dados.length) {
+        const lapide = dv.getInt8(pos);
+        const tam = dv.getInt16(pos + 1);
+        const { p, blocos } = lerProduto(dv, pos + 3);
+        lista.push({ pos, lapide, tam, produto: p, blocos });
+        pos += 3 + tam;
+      }
+      return lista;
+    }
+
+    function localizar(id) {
+      return registros().find(r => r.lapide === 32 && r.produto.id === id);
+    }
+
+    function gravar(pos, arr) { for (let i = 0; i < arr.length; i++) dados[pos + i] = arr[i]; }
+
+    return {
+      reiniciar() { dados = int32(0); ultimaOperacao = null; },
+
+      incluir(p) {
+        const id = visao().getInt32(0) + 1;
+        gravar(0, int32(id));
+        const corpo = produtoParaBytes(Object.assign({}, p, { id }));
+        const inicio = dados.length;
+        dados.push(32, ...int16(corpo.length), ...corpo);
+        ultimaOperacao = { tipo: 'incluir', inicio, tamanho: 3 + corpo.length };
+        return id;
+      },
+
+      alterar(id, mudancas) {
+        const r = localizar(id);
+        if (!r) return false;
+        const corpo = produtoParaBytes(Object.assign({}, r.produto, mudancas, { id }));
+        if (corpo.length <= r.tam) {
+          // cabe: sobrescreve no lugar (tamanho do registro fica o antigo → sobra folga)
+          gravar(r.pos + 3, corpo);
+          ultimaOperacao = { tipo: 'alterar', inicio: r.pos + 3, tamanho: corpo.length };
+        } else {
+          // não cabe: marca lápide e grava no fim
+          dados[r.pos] = 42;
+          const inicio = dados.length;
+          dados.push(32, ...int16(corpo.length), ...corpo);
+          ultimaOperacao = { tipo: 'alterar', inicio, tamanho: 3 + corpo.length };
+        }
+        return true;
+      },
+
+      excluir(id) {
+        const r = localizar(id);
+        if (!r) return false;
+        dados[r.pos] = 42;
+        ultimaOperacao = { tipo: 'excluir', inicio: r.pos, tamanho: 1 };
+        return true;
+      },
+
+      bytes() { return Int8Array.from(dados); },
+
+      mapa() {
+        const m = [{ tipo: 'cabecalho', inicio: 0, tamanho: 4 }];
+        for (const r of registros()) {
+          const id = r.produto.id, excluido = r.lapide === 42;
+          m.push({ tipo: 'lapide', inicio: r.pos, tamanho: 1, id, excluido });
+          m.push({ tipo: 'tamanho', inicio: r.pos + 1, tamanho: 2, id, excluido });
+          for (const b of r.blocos) m.push({ tipo: 'campo', campo: b.campo, inicio: b.inicio, tamanho: b.tamanho, id, excluido });
+        }
+        return m;
+      },
+
+      get ultimaOperacao() { return ultimaOperacao; },
+      registros
+    };
+  })();
+
+  /* ---------- Dados de exemplo ---------- */
+  const hojeEmDias = Math.floor(Date.now() / 86400000);
+  const EXEMPLOS = [
+    { nome: 'Teclado mecânico', descricao: 'ABNT2, switch marrom', preco: 349.9, quantidade: 12 },
+    { nome: 'Monitor ultrawide 29"', descricao: 'IPS 75 Hz', preco: 1299.0, quantidade: 3 },
+    { nome: 'Café torrado', descricao: 'Pacote 500 g', preco: 32.5, quantidade: 40 },
+    { nome: 'Cabo USB-C', descricao: '1 m, 60 W', preco: 24.99, quantidade: 150 },
+    { nome: 'Headset', descricao: 'Com microfone', preco: 199.0, quantidade: 7 }
+  ];
+  let proximoExemplo = 0;
+  function exemplo() {
+    const e = EXEMPLOS[proximoExemplo++ % EXEMPLOS.length];
+    return Object.assign({ dataCadastro: hojeEmDias - proximoExemplo * 3 }, e);
+  }
+
+  function cenarioInicial() {
+    ArquivoFalso.reiniciar();
+    proximoExemplo = 0;
+    for (let i = 0; i < 4; i++) ArquivoFalso.incluir(exemplo());
+    ArquivoFalso.alterar(2, { nome: 'Monitor 29"' });                 // cabe → folga
+    ArquivoFalso.alterar(3, { descricao: 'Pacote 500 g, grão arábica' }); // não cabe → move
+    ArquivoFalso.excluir(4);                                           // só lápide
+  }
+
+  /* ---------- Desenho + verificações ---------- */
+  const alvo = document.getElementById('visualizacao');
+
+  function redesenhar() {
+    const bytes = ArquivoFalso.bytes();
+    const mapa = ArquivoFalso.mapa();
+    const destaque = ArquivoFalso.ultimaOperacao;
+    Visualizador.desenhar(alvo, bytes, mapa, destaque);   // ← o contrato do M3
+    document.getElementById('dump').textContent =
+      'destaque = ' + JSON.stringify(destaque) + '\n\nmapa = [\n  ' + mapa.map(b => JSON.stringify(b)).join(',\n  ') + '\n]';
+    verificar(bytes, destaque);
+  }
+
+  function verificar(bytes, destaque) {
+    const lista = document.getElementById('verificacoes');
+    lista.textContent = '';
+    const celulas = [...alvo.querySelectorAll('.vz-grade .vz-byte')];
+    const teste = (ok, texto) => {
+      const li = document.createElement('li');
+      li.className = ok ? 'ok' : 'falha';
+      li.textContent = texto;
+      lista.appendChild(li);
+    };
+
+    teste(celulas.length === bytes.length, `Uma célula por byte (${celulas.length} de ${bytes.length})`);
+    teste(celulas.every(c => [...c.classList].some(k => k.startsWith('vz-c-'))), 'Todo byte tem uma classe de cor');
+    teste(!alvo.querySelector('.vz-grade .vz-c-semmapa'), 'Nenhum byte fora do mapa');
+
+    const nDestaque = alvo.querySelectorAll('.vz-grade .vz-destaque').length;
+    teste(destaque ? nDestaque === destaque.tamanho : nDestaque === 0,
+          `Bytes em destaque = tamanho da última operação (${nDestaque}${destaque ? ' de ' + destaque.tamanho : ''})`);
+
+    let excluidoOk = true;
+    for (const r of ArquivoFalso.registros()) {
+      for (let i = r.pos; i < r.pos + 3 + r.tam; i++) {
+        if (celulas[i].classList.contains('vz-excluido') !== (r.lapide === 42)) excluidoOk = false;
+      }
+    }
+    teste(excluidoOk, 'Só os bytes de registros com lápide * aparecem apagados');
+
+    const fmt = Visualizador.formatoAtual();
+    const padrao = fmt === 'hex' ? /^[0-9A-F]{2}$/ : /^-?\d{1,3}$/;
+    teste(celulas.every(c => padrao.test(c.textContent)), `Texto dos bytes no formato atual (${fmt})`);
+    teste(!!alvo.querySelector('.vz-botao-formato'), 'Botão hex/decimal presente');
+    teste(alvo.querySelectorAll('.vz-legenda-item').length >= 9, 'Legenda presente');
+  }
+
+  /* ---------- Botões ---------- */
+  const msg = t => { document.getElementById('msg').textContent = t; };
+  const idAlvo = () => Number(document.getElementById('id-alvo').value);
+
+  document.getElementById('btn-incluir').onclick = () => { msg('Incluído id ' + ArquivoFalso.incluir(exemplo())); redesenhar(); };
+  document.getElementById('btn-incluir-50').onclick = () => { for (let i = 0; i < 50; i++) ArquivoFalso.incluir(exemplo()); msg('50 incluídos'); redesenhar(); };
+  document.getElementById('btn-reiniciar').onclick = () => { cenarioInicial(); msg('Cenário reiniciado'); redesenhar(); };
+  document.getElementById('btn-alterar').onclick = () => {
+    const ok = ArquivoFalso.alterar(idAlvo(), { nome: document.getElementById('novo-nome').value });
+    msg(ok ? 'Alterado' : 'id não encontrado (ou excluído)'); redesenhar();
+  };
+  document.getElementById('btn-excluir').onclick = () => {
+    msg(ArquivoFalso.excluir(idAlvo()) ? 'Excluído' : 'id não encontrado (ou já excluído)'); redesenhar();
+  };
+  document.getElementById('btn-formato-externo').onclick = () => {
+    msg('Formato agora: ' + Visualizador.alternarFormato());
+    verificar(ArquivoFalso.bytes(), ArquivoFalso.ultimaOperacao);
+  };
+  // o botão interno do visualizador também troca o formato; reexecuta as verificações depois
+  alvo.addEventListener('click', e => {
+    if (e.target.classList.contains('vz-botao-formato')) verificar(ArquivoFalso.bytes(), ArquivoFalso.ultimaOperacao);
+  });
+
+  cenarioInicial();
+  redesenhar();
+  </script>
+</body>
+</html>
