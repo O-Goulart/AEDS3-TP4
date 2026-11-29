@@ -7,8 +7,10 @@
  *     elemento : nó do DOM onde a visualização é desenhada (o conteúdo dele é substituído)
  *     bytes    : Int8Array vindo de Arquivo.bytes()
  *     mapa     : array vindo de Arquivo.mapa() → [{ tipo, inicio, tamanho, campo?, id?, excluido? }]
- *                tipo ∈ 'cabecalho' | 'lapide' | 'tamanho' | 'campo'
- *     destaque : Arquivo.ultimaOperacao → { tipo, inicio, tamanho } (ou null)
+ *                tipo ∈ 'cabecalho' | 'lapide' | 'tamanho' | 'campo' | 'sobra'
+ *     destaque : Arquivo.ultimaOperacao → { tipo, inicio, tamanho, anterior? } (ou null)
+ *                anterior = { inicio, tamanho }: posição antiga do registro quando uma
+ *                alteração não coube e o registro foi movido para o fim
  *     opcoes   : opcional → { bytesPorLinha, mostrarBarra, mostrarLegenda, rolarParaDestaque }
  *
  * Funções auxiliares:
@@ -51,7 +53,8 @@
     cabecalho: 'Cabeçalho',
     lapide: 'Lápide',
     tamanho: 'Tamanho do registro',
-    folga: 'Folga (espaço não usado do registro)',
+    folga: 'Sobra (espaço não usado do registro)',
+    sobra: 'Sobra (espaço não usado do registro)',
     semmapa: 'Byte não descrito pelo mapa'
   };
 
@@ -66,10 +69,11 @@
     ['vz-c-preco',        'preco (float, 4 B)'],
     ['vz-c-quantidade',   'quantidade (int, 4 B)'],
     ['vz-c-dataCadastro', 'dataCadastro (date, 4 B)'],
-    ['vz-c-folga',        'Folga — sobra do registro após uma alteração menor'],
+    ['vz-c-folga',        'Sobra — espaço do registro que ficou livre após alterar com dados menores'],
     ['vz-c-semmapa',      'Byte fora do mapa'],
     ['vz-c-nome vz-excluido', 'Registro excluído (lápide = *)'],
-    ['vz-c-nome vz-destaque', 'Trecho alterado na última operação']
+    ['vz-c-nome vz-destaque', 'Trecho alterado na última operação'],
+    ['vz-c-nome vz-excluido vz-destaque-anterior', 'Posição antiga do registro (alteração que não coube)']
   ];
 
   // ------------------------------------------------------------------
@@ -230,12 +234,21 @@
         inicio: Math.max(0, destaque.inicio),
         fim: Math.min(n, destaque.inicio + destaque.tamanho)
       };
+      const a = destaque.anterior;
+      if (a && Number.isFinite(a.inicio) && a.tamanho > 0) {
+        ctx.destaque.anterior = { inicio: Math.max(0, a.inicio), fim: Math.min(n, a.inicio + a.tamanho) };
+      }
     }
     return ctx;
   }
 
   function emDestaque(ctx, i) {
     return ctx.destaque !== null && i >= ctx.destaque.inicio && i < ctx.destaque.fim;
+  }
+
+  function emDestaqueAnterior(ctx, i) {
+    const a = ctx.destaque && ctx.destaque.anterior;
+    return !!a && i >= a.inicio && i < a.fim;
   }
 
   function registroDoByte(ctx, i) {
@@ -245,6 +258,7 @@
 
   function classeDoBloco(b) {
     if (b.tipo === 'campo') return CAMPOS_PRODUTO[b.campo] ? 'vz-c-' + b.campo : 'vz-c-outro';
+    if (b.tipo === 'sobra' || b.tipo === 'folga') return 'vz-c-folga';
     if (b.tipo === 'cabecalho' || b.tipo === 'lapide' || b.tipo === 'tamanho') return 'vz-c-' + b.tipo;
     return 'vz-c-outro';
   }
@@ -259,6 +273,7 @@
     if (bloco && bloco.tipo === 'lapide' && bloco.inicio === i) cls += ' vz-ini-registro';
     if (reg && reg.excluido) cls += ' vz-excluido';
     if (emDestaque(ctx, i)) cls += ' vz-destaque';
+    else if (emDestaqueAnterior(ctx, i)) cls += ' vz-destaque-anterior';
     return cls;
   }
 
@@ -365,7 +380,10 @@
 
     linhas.push(['Byte', `0x${hex(u, 2)} = ${u}` + (s < 0 ? ` (com sinal: ${s})` : '')]);
 
-    if (bloco) {
+    const ehSobra = bloco && (bloco.tipo === 'sobra' || bloco.tipo === 'folga');
+    if (ehSobra) {
+      linhas.push(['Este byte', 'resto do registro antigo; não é lido, mas ainda ocupa espaço']);
+    } else if (bloco) {
       linhas.push(['Este byte', significadoDoByte(ctx, bloco, i)]);
       if (bloco.tipo !== 'lapide') linhas.push(['Valor do campo', valorDoBloco(ctx, bloco)]);
       else linhas.push(['Valor', valorDoBloco(ctx, bloco)]);
@@ -375,6 +393,8 @@
 
     if (emDestaque(ctx, i)) {
       linhas.push(['Última operação', ctx.destaque.tipo ? String(ctx.destaque.tipo) : 'sim']);
+    } else if (emDestaqueAnterior(ctx, i)) {
+      linhas.push(['Última operação', 'posição antiga deste registro (não coube e foi movido para o fim)']);
     }
     return { titulo, linhas };
   }
@@ -475,6 +495,7 @@
     if (ctx.destaque) {
       const d = ctx.destaque;
       t += ` · última operação: ${d.tipo || '?'} em ${d.inicio}–${d.fim - 1} (${d.fim - d.inicio} B)`;
+      if (d.anterior) t += `; posição antiga ${d.anterior.inicio}–${d.anterior.fim - 1}`;
     }
     return t;
   }

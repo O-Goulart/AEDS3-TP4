@@ -147,6 +147,13 @@
 /* Exclusão também é operação: a lápide recém-marcada continua visível */
 .vz-byte.vz-excluido.vz-destaque { opacity: 0.9; filter: none; }
 
+/* Posição antiga de um registro que foi movido (alteração que não coube) */
+.vz-byte.vz-destaque-anterior {
+  outline: 2px dashed #b45309;
+  outline-offset: -2px;
+  opacity: 0.6;
+}
+
 @keyframes vz-pulso {
   0%, 100% { box-shadow: 0 0 0 2px var(--vz-destaque), 0 0 9px 3px rgba(250, 204, 21, 0.85); }
   50%      { box-shadow: 0 0 0 2px var(--vz-destaque), 0 0 2px 1px rgba(250, 204, 21, 0.3); }
