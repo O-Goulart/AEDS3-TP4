@@ -3,7 +3,7 @@
 Trabalho prático 4 de Algoritmos e Estruturas de Dados III — Ciência da Computação, PUC Minas.
 
 - **Página publicada:** _PENDENTE — link do GitHub Pages_
-- **Vídeo de demonstração:** _PENDENTE — link do vídeo_
+- **Vídeo de demonstração:** https://youtu.be/6LI-1itHSSA
 
 ## Participantes
 
