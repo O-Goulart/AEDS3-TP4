@@ -144,20 +144,43 @@ As "classes" foram implementadas como objetos JavaScript, um por arquivo:
 
 A avaliação usa um [roteiro com 9 tarefas](avaliacao/roteiro.md) e um [formulário Likert com 9 afirmações](avaliacao/formulario-likert.md), sendo 5 de utilidade e 4 de usabilidade. O `avaliacao/consolidar.html` calcula as médias a partir das respostas.
 
-_PENDENTE — preencher [avaliacao/resultados.md](avaliacao/resultados.md) depois dos testes com pelo menos 10 alunos e resumir aqui as médias e a análise._
+A avaliação foi feita em 30/11/2026 com **16 alunos** de Ciência da Computação: 2 cursando AEDs III e 14 que já cursaram. Foi aplicada em grupo, em uma mesma sessão: os participantes usaram o sistema seguindo as tarefas do roteiro e depois responderam ao formulário. O resultado completo, com a distribuição das notas e a análise, está em [avaliacao/resultados.md](avaliacao/resultados.md). As respostas, sem os nomes dos participantes, estão em [avaliacao/respostas-anonimas.csv](avaliacao/respostas-anonimas.csv).
+
+| Item | Afirmação resumida | Média das respostas |
+|---|---|--:|
+| 1 | O vetor de bytes ajudou a entender como um registro é guardado | 4,88 |
+| 2 | Entendo para que servem a lápide e o indicador de tamanho | 4,69 |
+| 3 | Ficou claro o que acontece quando o registro alterado não cabe | 4,94 |
+| 4 | Cores e legenda facilitam identificar os campos | 4,81 |
+| 5 | Usaria ou recomendaria a ferramenta para estudar | 4,63 |
+| | **Utilidade (itens 1 a 5)** | **4,79** |
+| 6 | Foi fácil incluir, alterar, excluir e buscar | 4,88 |
+| 7 | As mensagens de sucesso e de erro foram claras | 4,88 |
+| 8 | Consegui fazer as tarefas sem ajuda | 4,88 |
+| 9 | A tela é organizada e fácil de entender | 4,88 |
+| | **Usabilidade (itens 6 a 9)** | **4,88** |
+| | **Média geral** | **4,83** |
+
+Os participantes consideram a visualização útil para entender como registros são guardados em bytes e fácil de usar: 99% das respostas foram 4 ou 5, e ninguém discordou de nenhuma afirmação. O ponto mais claro foi a alteração em que o registro não cabe no espaço antigo (4,94). Nos comentários, a interface foi o aspecto mais elogiado, e nenhum problema foi apontado.
+
+Como limitações, as notas ficaram concentradas no máximo (7 participantes deram 5 em todas as afirmações), a amostra foi recrutada pelo próprio grupo, só 2 participantes estavam cursando a disciplina e a aplicação em grupo não registrou individualmente quais tarefas cada um concluiu sozinho. Numa próxima versão, recomenda-se aplicar o teste individualmente, com mais alunos que ainda cursam AEDs III e com perguntas abertas mais direcionadas.
 
 ## Checklist
 
 **A página web com a visualização interativa do CRUD de produtos foi criada?**
-Sim. A inclusão, a alteração, a exclusão e a busca funcionam pelo `index.html`, e cada operação é mostrada no vetor de bytes.
+Sim. A inclusão, a alteração, a exclusão e a busca funcionam pelo `index.html`, publicado em https://o-goulart.github.io/AEDS3-TP4/, e cada operação é mostrada no vetor de bytes.
 
 **Há um vídeo de até 5 minutos demonstrando o uso da visualização?**
+Sim: https://youtu.be/6LI-1itHSSA (duração: __:__). O vídeo mostra inclusão, consulta, alteração no mesmo lugar e no fim do arquivo, exclusão, persistência após recarregar a página e o vetor de bytes no LocalStorage.
 
 **O trabalho foi criado apenas com HTML, CSS e JS?**
 Sim. Não há frameworks nem bibliotecas externas. O único código de terceiros é o `ByteStream.js` do professor, indicado no enunciado.
 
 **O relatório do trabalho foi entregue no APC?**
+<!-- Responder somente depois de enviar no APC. Ex.: "Sim, entregue em __/12/2026." -->
 
 **O trabalho está completo e funcionando sem erros de execução?**
+Sim. Todas as operações funcionam na página publicada, sem erros no console do navegador. Os testes automáticos passam (`teste.html`: 36 de 36; `teste-roteiro.html`: 84 de 84), e a avaliação com 16 alunos foi feita usando o sistema.
 
 **O trabalho é original e não a cópia de um trabalho de outro grupo?**
+Sim. Todo o código foi desenvolvido pelo grupo. O único código de terceiros é o `ByteStream.js` do professor, indicado no enunciado.
