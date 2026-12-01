@@ -177,7 +177,7 @@ Sim: https://youtu.be/6LI-1itHSSA (duração: 04:33). O vídeo mostra inclusão,
 Sim. Não há frameworks nem bibliotecas externas. O único código de terceiros é o `ByteStream.js` do professor, indicado no enunciado.
 
 **O relatório do trabalho foi entregue no APC?**
-<!-- Responder somente depois de enviar no APC. Ex.: "Sim, entregue em __/12/2026." -->
+Ainda não. Em 30/11/2026, o relatório de AEDs III ainda não estava disponível no APC. Ele será entregue até o prazo do plano de trabalho (15/12/2026).
 
 **O trabalho está completo e funcionando sem erros de execução?**
 Sim. Todas as operações funcionam na página publicada, sem erros no console do navegador. Os testes automáticos passam (`teste.html`: 36 de 36; `teste-roteiro.html`: 84 de 84), e a avaliação com 16 alunos foi feita usando o sistema.
