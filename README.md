@@ -171,7 +171,7 @@ Como limitações, as notas ficaram concentradas no máximo (7 participantes der
 Sim. A inclusão, a alteração, a exclusão e a busca funcionam pelo `index.html`, publicado em https://o-goulart.github.io/AEDS3-TP4/, e cada operação é mostrada no vetor de bytes.
 
 **Há um vídeo de até 5 minutos demonstrando o uso da visualização?**
-Sim: https://youtu.be/6LI-1itHSSA (duração: __:__). O vídeo mostra inclusão, consulta, alteração no mesmo lugar e no fim do arquivo, exclusão, persistência após recarregar a página e o vetor de bytes no LocalStorage.
+Sim: https://youtu.be/6LI-1itHSSA (duração: 04:33). O vídeo mostra inclusão, consulta, alteração no mesmo lugar e no fim do arquivo, exclusão, persistência após recarregar a página e o vetor de bytes no LocalStorage.
 
 **O trabalho foi criado apenas com HTML, CSS e JS?**
 Sim. Não há frameworks nem bibliotecas externas. O único código de terceiros é o `ByteStream.js` do professor, indicado no enunciado.
